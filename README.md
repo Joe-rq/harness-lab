@@ -2,7 +2,41 @@
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](./LICENSE)
 
-> AI 项目的研发治理层模板
+> AI 项目的研发治理层模板。需求生命周期和证据链留在仓库里，人和 AI coding agent 按同一套协议接手。
+
+跨会话继续一个任务时，容易丢的不是代码，而是需求做到哪一步、验证有没有跑过、评审和发布结论是什么。这些如果只留在聊天记录里，下一次会话就无法审计，也没法从同一个入口恢复。
+
+| 看什么 | 怎么理解 |
+|---|---|
+| 需求生命周期 | REQ 从创建、写实、启动、阻塞到完成，状态可以用 CLI 查询 |
+| 证据链 | review / QA / ship 报告落在 `requirements/reports`，结论跟着 Git 走 |
+| 接手方式 | 人和 AI agent 都先读 `requirements/INDEX.md` 与 `.claude/progress.txt` |
+| 形态 | 无 npm 依赖的仓库模板。用本地安装器嵌进已有项目，不替换它的目录、技术栈或构建命令 |
+
+下面这张图是 REQ 生命周期，不是界面截图。状态块是在本仓库执行 `npm run req:status -- --id REQ-2026-900` 得到的真实输出。
+
+## 十秒看懂
+
+```mermaid
+flowchart LR
+  index["索引<br/>requirements/INDEX.md"] --> write["写实 REQ<br/>背景 / 目标 / 验收"]
+  write --> begin["req:start"]
+  begin --> work["按范围实现并验证"]
+  work --> evidence["review / QA / ship 落盘"]
+  evidence --> done["经验沉淀后 req:complete"]
+  work -.-> hold["req:block<br/>原因、恢复条件、下一步"]
+  hold -.-> begin
+```
+
+```text
+REQ: REQ-2026-900
+  Title: Example status filter for a list page
+  Status: completed
+  Phase: ship
+  File: requirements/completed/REQ-2026-900-example-status-filter.md
+```
+
+这条示例还留有设计稿、评审、QA 和发布报告，见 [示例文档](#示例文档)。
 
 ## 这是什么
 
@@ -14,11 +48,11 @@ Harness Lab 是一套可内嵌到已有仓库的治理框架：
 - **上下文延续**：跨会话恢复工作状态，减少重复沟通
 
 **核心优势**：
-- **零第三方运行依赖**：无 npm 依赖，依赖攻击面较小，一键接入
-- **轻量高效**：零运行时依赖，约 1 万行治理脚本覆盖完整链路
+- **零第三方运行依赖**：无 npm 依赖（`package.json` 没有 `dependencies`），依赖攻击面较小
 - **透明可审计**：人工维护的治理资产以 Markdown 为主，运行时状态使用 JSON / JSONL，均可由 Git 和本地工具审阅
+- **本地接入**：用源码目录里的 `scripts/harness-install.mjs`，或本地 `npm pack` 打出来的 tarball。公开 registry 上的同名包属于其他项目，且不含 `harness-install`
 
-GitHub: [Joe-rq/harness-lab](https://github.com/Joe-rq/harness-lab)
+源码：[Joe-rq/harness-lab](https://github.com/Joe-rq/harness-lab)
 
 ## 这不是什么
 
@@ -27,6 +61,42 @@ GitHub: [Joe-rq/harness-lab](https://github.com/Joe-rq/harness-lab)
 - 不预设 lint / test / build 命令（由接入项目自行绑定）
 
 ## 快速开始
+
+### 先跑通这三步
+
+在**目标项目**的 Git 根目录执行，需要 Node.js >= 20。安装器写入当前工作目录。本仓库不发布到公开 registry，所以不要按同名 npm 包来安装。
+
+```bash
+# 1. 取出源码。已经有本地 checkout 时，把下面的路径换成那个目录
+git clone https://github.com/Joe-rq/harness-lab.git
+
+# 2. 进入目标项目，先预览实际安装计划（不写入），再安装
+cd /path/to/your-project
+node /path/to/harness-lab/scripts/harness-install.mjs --defaults --with-hook --dry-run
+node /path/to/harness-lab/scripts/harness-install.mjs --defaults --with-hook
+```
+
+```bash
+# 3. 创建第一个 REQ。这一步只生成骨架
+npm run req:create -- --title "修复登录问题"
+```
+
+打开命令打印的 `requirements/in-progress/<id>-*.md`，填实 `## 背景`、`## 目标` 和 `## 验收标准`，再用打印出的 ID 启动：
+
+```bash
+npm run req:start -- --id <printed-req-id>
+```
+
+没有可绑定的 `package.json` 时，用直接命令创建；填实生成的 REQ 后再启动：
+
+```bash
+node scripts/req-cli.mjs create --title "修复登录问题"
+node scripts/req-cli.mjs start --id <printed-req-id>
+```
+
+Claude Code 里对应的入口是 `/harness-setup` 和 `/first-req`。标题可以是中文；slug 规则见下面「创建第一个 REQ」。
+
+下面是同一条路径的完整说明：命令变体、本地 tarball、平台证据，以及接入后要检查的绑定结果。
 
 ### 一键接入
 
@@ -75,8 +145,8 @@ npm exec --yes --package=./harness-lab-<version>.tgz -- harness-install --defaul
 模块文件、目标 package scripts、core/default profile、基础 Hook overlay、doctor 基础期望和 npm 发布文件均以 `scripts/capability-manifest.mjs` 为单一事实源。`package.json.files` 是 npm 要求的 checked-in 派生字段：修改能力后运行 `npm run capabilities:sync` 生成，再用 `npm run capabilities:check` 验证；installer、doctor 和契约测试不再各自维护完整 command/file map。测试仍保留少量独立语义能力 ID，避免 manifest 与消费者一起漏项时自证绿灯。
 
 **平台支持与证据**：
-- **已实测环境**：macOS + 本机 Node（开发主环境）；GitHub Actions 上 `ubuntu-latest` ✓、`macos-latest` ✓（Node 20）。
-- **Windows 未验证，不作承诺**：`windows-latest` 格长期失败，最近两次提交（run [35858281776](https://github.com/Joe-rq/harness-lab/actions/runs/35858281776)、[31672675613](https://github.com/Joe-rq/harness-lab/actions/runs/31672675613)）报同一组 4 项：`spawnSync npm.cmd EINVAL`×2、`spawn claude ENOENT`（runner 无 Claude CLI）×1、真实 worktree deep-equal 不一致×1。代码里保留 Windows 路径处理（Node 脚本、不要求 Bash），但**没有可引用的通过证据**；按 `docs/plans/2026-09-23-route-decision-personal-slim-tool.md`，三平台承诺已撤下。
+- **已实测环境**：macOS + 本机 Node（开发主环境）。当前 `master` 上最近一次 Governance 运行是 [35875905809](https://github.com/Joe-rq/harness-lab/actions/runs/35875905809)（2026-09-23）：`ubuntu-latest` 与 `macos-latest` 的 Node 20 job 通过，`windows-latest` job 失败。整次 workflow 因此是红的，不能把红叉读成「三个平台都失败了」。
+- **Windows 未验证，不作承诺**：上面这次运行只确认 Windows job 失败，没有逐行复读它的日志。更早两次已核对日志的运行（[35858281776](https://github.com/Joe-rq/harness-lab/actions/runs/35858281776)、[31672675613](https://github.com/Joe-rq/harness-lab/actions/runs/31672675613)）报同一组 4 项：`spawnSync npm.cmd EINVAL`×2、`spawn claude ENOENT`（runner 无 Claude CLI）×1、真实 worktree deep-equal 不一致×1。代码里保留 Windows 路径处理（Node 脚本、不要求 Bash），但**没有可引用的通过证据**；按 `docs/plans/2026-09-23-route-decision-personal-slim-tool.md`，三平台承诺已撤下。
 - `package.json` 仍声明 `engines.node >= 20`；Node 20 只在 CI 的 ubuntu/macos 两格上验证过。
 - “workflow 已配置”不等于“平台已验证”。只有对应 Actions matrix run 成功且上传 `harness-ci-evidence.json` 后，才把该平台标记为通过；本地其他 Node 版本的成功结果只证明本机兼容，不替代 Node 20 runner 证据。
 
@@ -299,7 +369,7 @@ npm run req:align -- --id REQ-YYYY-NNN
 | `npm run req:status -- --all` | 按真实 Git worktree 拓扑只读聚合 active / suspended REQ 与冲突 |
 
 这些命令会结合当前 git 改动做 `diff-aware` 文档同步检查，用来约束入口文档、治理脚本和交付物说明保持一致。
-GitHub Actions 在 `push` / `pull_request` 或手动 `workflow_dispatch` 上用三平台 Node 20 matrix 执行同一 `ci:verify`。该入口通过参数数组依次运行四组测试、capability sync check、docs verify、governance check、Doctor JSON/exit 与候选包隐私检查；每个 matrix 格独立上传不含时间戳和本机路径的 evidence，失败可定位到具体阶段。
+GitHub Actions 在 `push` / `pull_request` 或手动 `workflow_dispatch` 上，用 `ubuntu-latest`、`macos-latest`、`windows-latest` 三个 runner、Node 20 执行同一 `ci:verify`。workflow 配了这三个系统，不等于三个平台都已验证通过；Windows job 目前失败，不构成支持承诺，见上文「平台支持与证据」。该入口通过参数数组依次运行四组测试、capability sync check、docs verify、governance check、Doctor JSON/exit 与候选包隐私检查；每个 matrix 格独立上传不含时间戳和本机路径的 evidence，失败可定位到具体阶段。
 
 Claude matcher 验证分三层：自动化测试验证 `Write|Edit|NotebookEdit|Bash` 的正负集合与 installer 产物，`npm run harness:matcher-smoke -- --doctor --config .claude/settings.example.json` 使用当前真实 Claude CLI 校验配置，interactive smoke 再用 `--prepare /tmp/harness-matcher` 生成一次性 logger，要求同一会话的 Read 不命中、Bash 命中。直接向 Hook 脚本注入 stdin 只能证明脚本行为，不能替代 matcher 分发；`claude -p` 已知不触发 PreToolUse，也不能作为该证据。
 
