@@ -64,26 +64,34 @@ Harness Lab 是一套可内嵌到已有仓库的治理框架：
 
 ### 先跑通这三步
 
-在**目标项目**的 Git 根目录执行。安装器写入当前工作目录。本仓库不发布到公开 registry，所以不要按同名 npm 包来安装。
+在**目标项目**的 Git 根目录执行，需要 Node.js >= 20。安装器写入当前工作目录。本仓库不发布到公开 registry，所以不要按同名 npm 包来安装。
 
 ```bash
 # 1. 取出源码。已经有本地 checkout 时，把下面的路径换成那个目录
 git clone https://github.com/Joe-rq/harness-lab.git
 
-# 2. 进入目标项目，先看安装计划（不写入），再安装
+# 2. 进入目标项目，先预览实际安装计划（不写入），再安装
 cd /path/to/your-project
-node /path/to/harness-lab/scripts/harness-install.mjs --defaults --dry-run
+node /path/to/harness-lab/scripts/harness-install.mjs --defaults --with-hook --dry-run
 node /path/to/harness-lab/scripts/harness-install.mjs --defaults --with-hook
-
-# 3. 创建第一个 REQ。这一步只生成骨架，写实背景、目标、验收标准后再启动
-npm run req:create -- --title "修复登录问题"
-npm run req:start -- --id REQ-YYYY-NNN
 ```
 
-没有可绑定的 `package.json` 时，把第 3 步换成：
+```bash
+# 3. 创建第一个 REQ。这一步只生成骨架
+npm run req:create -- --title "修复登录问题"
+```
+
+打开命令打印的 `requirements/in-progress/<id>-*.md`，填实 `## 背景`、`## 目标` 和 `## 验收标准`，再用打印出的 ID 启动：
+
+```bash
+npm run req:start -- --id <printed-req-id>
+```
+
+没有可绑定的 `package.json` 时，用直接命令创建；填实生成的 REQ 后再启动：
 
 ```bash
 node scripts/req-cli.mjs create --title "修复登录问题"
+node scripts/req-cli.mjs start --id <printed-req-id>
 ```
 
 Claude Code 里对应的入口是 `/harness-setup` 和 `/first-req`。标题可以是中文；slug 规则见下面「创建第一个 REQ」。
